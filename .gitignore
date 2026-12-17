@@ -1,0 +1,9 @@
+# STM32CubeIDE derleme çıktıları
+firmware/Debug/
+firmware/Release/
+*.launch
+
+# Python önbellekleri
+__pycache__/
+*.pyc
+.venv/
