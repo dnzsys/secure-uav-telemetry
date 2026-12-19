@@ -23,6 +23,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "protocol.h"
+#include "ring_buffer.h"
 
 /* USER CODE END Includes */
 
@@ -51,6 +52,9 @@ SPI_HandleTypeDef hspi1;
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
+
+RingBuffer_t rx_rb;
+uint8_t rx_byte;
 
 /* USER CODE END PV */
 
@@ -110,6 +114,10 @@ int main(void)
 
   _Static_assert(sizeof(TelemetryPacket_t) == 26, "Paket boyutu 26 bayt degil!");
 
+  rb_init(&rx_rb);
+
+  HAL_UART_Receive_IT(&huart2, &rx_byte, 1); // receiving 1 byte
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -120,6 +128,15 @@ int main(void)
     MX_USB_HOST_Process();
 
     /* USER CODE BEGIN 3 */
+    while(!rb_is_empty(&rx_rb))
+    {
+    	uint8_t out_data = 0;
+    	rb_pop(&rx_rb, &out_data);
+
+    	HAL_UART_Transmit(&huart2, &out_data, 1, 100);
+
+    	HAL_GPIO_TogglePin(GPIOD, LD4_Pin);
+    }
   }
   /* USER CODE END 3 */
 }
@@ -407,6 +424,16 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+{
+	if(huart->Instance == USART2)
+	{
+		rb_push(&rx_rb, rx_byte);
+
+		HAL_UART_Receive_IT(&huart2, &rx_byte, 1); // opening again
+	}
+}
 
 /* USER CODE END 4 */
 
