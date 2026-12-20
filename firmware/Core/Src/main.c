@@ -25,6 +25,8 @@
 #include "protocol.h"
 #include "ring_buffer.h"
 
+#include <string.h>
+
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -56,6 +58,9 @@ UART_HandleTypeDef huart2;
 RingBuffer_t rx_rb;
 uint8_t rx_byte;
 
+char cmd_buf[32];
+uint8_t cmd_idx = 0;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -68,6 +73,7 @@ static void MX_USART2_UART_Init(void);
 void MX_USB_HOST_Process(void);
 
 /* USER CODE BEGIN PFP */
+void cmd_process(const char *cmd);
 
 /* USER CODE END PFP */
 
@@ -133,9 +139,35 @@ int main(void)
     	uint8_t out_data = 0;
     	rb_pop(&rx_rb, &out_data);
 
-    	HAL_UART_Transmit(&huart2, &out_data, 1, 100);
+    	if(out_data == '\r' || out_data == '\n')
+    	{
+    		if(cmd_idx > 0)
+    		{
+    		    cmd_buf[cmd_idx] = '\0';
 
-    	HAL_GPIO_TogglePin(GPIOD, LD4_Pin);
+    		    cmd_process(cmd_buf);
+
+    		    cmd_idx = 0;
+    		}
+    	}
+    	else
+    	{
+    		if(cmd_idx < sizeof(cmd_buf) - 1)
+    		{
+    		    cmd_buf[cmd_idx] = (char)out_data;
+    		    cmd_idx++;
+    		}
+    		else
+    		{
+    		    cmd_idx = 0;
+    		    HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_SET);
+
+    		    const char *msg = "ERR: OVERFLOW\r\n";
+    		    HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
+    		}
+    	}
+
+
     }
   }
   /* USER CODE END 3 */
@@ -432,6 +464,34 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 		rb_push(&rx_rb, rx_byte);
 
 		HAL_UART_Receive_IT(&huart2, &rx_byte, 1); // opening again
+	}
+}
+
+void cmd_process(const char *cmd)
+{
+	if(strcmp(cmd, "ARM") == 0)
+	{
+		HAL_GPIO_WritePin(GPIOD, LD4_Pin, GPIO_PIN_SET); // green led set
+		HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_RESET); // red led reset
+
+		const char *msg = "ACK: ARMED\r\n";
+		HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
+	}
+	else if(strcmp(cmd, "DISARM") == 0)
+	{
+		HAL_GPIO_WritePin(GPIOD, LD4_Pin, GPIO_PIN_RESET); // green led reset
+		HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_RESET); // red led reset
+
+		const char *msg = "ACK: DISARMED\r\n";
+		HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
+	}
+	else
+	{
+		HAL_GPIO_WritePin(GPIOD, LD4_Pin, GPIO_PIN_RESET); // green led reset
+		HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_SET); // red led set
+
+		const char *msg = "ERR: UNKNOWN CMD\r\n";
+		HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
 	}
 }
 
