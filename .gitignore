@@ -1,6 +1,8 @@
 # STM32CubeIDE derleme çıktıları
 firmware/Debug/
 firmware/Release/
+firmware/.settings/
+.metadata/
 *.launch
 
 # Python önbellekleri

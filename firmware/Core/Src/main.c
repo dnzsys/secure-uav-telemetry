@@ -23,6 +23,9 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "protocol.h"
+#include "ring_buffer.h"
+
+#include <string.h>
 
 /* USER CODE END Includes */
 
@@ -48,7 +51,15 @@ I2S_HandleTypeDef hi2s3;
 
 SPI_HandleTypeDef hspi1;
 
+UART_HandleTypeDef huart2;
+
 /* USER CODE BEGIN PV */
+
+RingBuffer_t rx_rb;
+uint8_t rx_byte;
+
+char cmd_buf[32];
+uint8_t cmd_idx = 0;
 
 /* USER CODE END PV */
 
@@ -58,9 +69,11 @@ static void MX_GPIO_Init(void);
 static void MX_I2C1_Init(void);
 static void MX_I2S3_Init(void);
 static void MX_SPI1_Init(void);
+static void MX_USART2_UART_Init(void);
 void MX_USB_HOST_Process(void);
 
 /* USER CODE BEGIN PFP */
+void cmd_process(const char *cmd);
 
 /* USER CODE END PFP */
 
@@ -102,9 +115,14 @@ int main(void)
   MX_I2S3_Init();
   MX_SPI1_Init();
   MX_USB_HOST_Init();
+  MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
 
   _Static_assert(sizeof(TelemetryPacket_t) == 26, "Paket boyutu 26 bayt degil!");
+
+  rb_init(&rx_rb);
+
+  HAL_UART_Receive_IT(&huart2, &rx_byte, 1); // receiving 1 byte
 
   /* USER CODE END 2 */
 
@@ -116,6 +134,41 @@ int main(void)
     MX_USB_HOST_Process();
 
     /* USER CODE BEGIN 3 */
+    while(!rb_is_empty(&rx_rb))
+    {
+    	uint8_t out_data = 0;
+    	rb_pop(&rx_rb, &out_data);
+
+    	if(out_data == '\r' || out_data == '\n')
+    	{
+    		if(cmd_idx > 0)
+    		{
+    		    cmd_buf[cmd_idx] = '\0';
+
+    		    cmd_process(cmd_buf);
+
+    		    cmd_idx = 0;
+    		}
+    	}
+    	else
+    	{
+    		if(cmd_idx < sizeof(cmd_buf) - 1)
+    		{
+    		    cmd_buf[cmd_idx] = (char)out_data;
+    		    cmd_idx++;
+    		}
+    		else
+    		{
+    		    cmd_idx = 0;
+    		    HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_SET);
+
+    		    const char *msg = "ERR: OVERFLOW\r\n";
+    		    HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
+    		}
+    	}
+
+
+    }
   }
   /* USER CODE END 3 */
 }
@@ -272,6 +325,39 @@ static void MX_SPI1_Init(void)
 }
 
 /**
+  * @brief USART2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_USART2_UART_Init(void)
+{
+
+  /* USER CODE BEGIN USART2_Init 0 */
+
+  /* USER CODE END USART2_Init 0 */
+
+  /* USER CODE BEGIN USART2_Init 1 */
+
+  /* USER CODE END USART2_Init 1 */
+  huart2.Instance = USART2;
+  huart2.Init.BaudRate = 115200;
+  huart2.Init.WordLength = UART_WORDLENGTH_8B;
+  huart2.Init.StopBits = UART_STOPBITS_1;
+  huart2.Init.Parity = UART_PARITY_NONE;
+  huart2.Init.Mode = UART_MODE_TX_RX;
+  huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart2.Init.OverSampling = UART_OVERSAMPLING_16;
+  if (HAL_UART_Init(&huart2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART2_Init 2 */
+
+  /* USER CODE END USART2_Init 2 */
+
+}
+
+/**
   * @brief GPIO Initialization Function
   * @param None
   * @retval None
@@ -370,6 +456,44 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+{
+	if(huart->Instance == USART2)
+	{
+		rb_push(&rx_rb, rx_byte);
+
+		HAL_UART_Receive_IT(&huart2, &rx_byte, 1); // opening again
+	}
+}
+
+void cmd_process(const char *cmd)
+{
+	if(strcmp(cmd, "ARM") == 0)
+	{
+		HAL_GPIO_WritePin(GPIOD, LD4_Pin, GPIO_PIN_SET); // green led set
+		HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_RESET); // red led reset
+
+		const char *msg = "ACK: ARMED\r\n";
+		HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
+	}
+	else if(strcmp(cmd, "DISARM") == 0)
+	{
+		HAL_GPIO_WritePin(GPIOD, LD4_Pin, GPIO_PIN_RESET); // green led reset
+		HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_RESET); // red led reset
+
+		const char *msg = "ACK: DISARMED\r\n";
+		HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
+	}
+	else
+	{
+		HAL_GPIO_WritePin(GPIOD, LD4_Pin, GPIO_PIN_RESET); // green led reset
+		HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_SET); // red led set
+
+		const char *msg = "ERR: UNKNOWN CMD\r\n";
+		HAL_UART_Transmit(&huart2, (uint8_t *)msg, strlen(msg), 100);
+	}
+}
 
 /* USER CODE END 4 */
 
