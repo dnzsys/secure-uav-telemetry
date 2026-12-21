@@ -6,4 +6,5 @@ firmware/Release/
 # Python önbellekleri
 __pycache__/
 *.pyc
+venv/
 .venv/
