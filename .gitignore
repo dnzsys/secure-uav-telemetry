@@ -8,4 +8,5 @@ firmware/.settings/
 # Python önbellekleri
 __pycache__/
 *.pyc
+venv/
 .venv/
