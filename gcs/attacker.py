@@ -19,7 +19,9 @@ def tamper(ser):
 
 
 def replay(ser):
-    pass
+    paket = build_packet(5, CMD_ARM)
+    send_raw(ser, paket)
+    send_raw(ser, paket)
 
 
 def main():
